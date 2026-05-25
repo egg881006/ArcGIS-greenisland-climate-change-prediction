@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>氣候變遷資料動態視覺化 – 綠島專區</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{
+  font-family:'Helvetica Neue',Arial,'PingFang TC','Microsoft JhengHei',sans-serif;
+  color:#2c3e50;height:100vh;width:100vw;display:flex;flex-direction:column;overflow:hidden;
+  background:#f5f7fb;
+}
+.layout{display:flex;flex:1;overflow:hidden;height:100%;}
+
+/* 左側欄設計保持不變 */
+.sidebar{
+  width:220px;min-width:220px;background:white;
+  border-right:1px solid #d8dce8;display:flex;flex-direction:column;overflow-y:auto;
+}
+.map-wrap{margin:12px 12px 0;border-radius:6px;overflow:hidden;border:1px solid #c8d0de;}
+#sidebar-map{width:100%;height:220px;}
+.map-caption{
+  font-size:0.7rem;color:#6b7a94;padding:5px 12px 8px;
+  display:flex;justify-content:space-between;align-items:center;
+}
+.map-caption a{color:#3d6db5;text-decoration:none;font-size:0.68rem;cursor:pointer;}
+.sb-section{border-top:1px solid #eef0f6;padding:10px 0 4px;}
+.sb-title{
+  font-size:0.7rem;font-weight:700;color:#4a5568;padding:0 14px 6px;
+  letter-spacing:0.06em;text-transform:uppercase;
+}
+.sb-item{
+  display:flex;justify-content:space-between;align-items:center;
+  padding:6px 14px;cursor:pointer;font-size:0.82rem;color:#2c3e50;
+  transition:background 0.12s;user-select:none;
+}
+.sb-item:hover{background:#f0f4fb;}
+.sb-item:has(input:checked){background:#eef3fb;color:#1a3670;font-weight:600;}
+.sb-item input[type=checkbox],
+.sb-item input[type=radio]{accent-color:#2e5baa;width:14px;height:14px;cursor:pointer;flex-shrink:0;}
+.sb-era-sub{font-size:0.66rem;color:#95a5a6;margin-top:1px;display:block;}
+.sb-notice{
+  font-size:0.7rem;color:#b35a00;background:#fff7ed;
+  border-top:1px solid #f0c885;padding:7px 14px;display:none;line-height:1.5;
+}
+.sb-notice.show{display:block;}
+.sb-footer{
+  margin-top:auto;padding:12px 14px;font-size:0.67rem;color:#aab4c4;
+  border-top:1px solid #eef0f6;line-height:1.55;
+}
+
+/* 右側內容區：滿版無拉桿設計 */
+.content{
+  flex:1;padding:16px;display:flex;flex-direction:column;
+  overflow:hidden; /* 強制不出現捲軸 */
+}
+.empty-state{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  flex:1;color:#b0bec5;text-align:center;
+}
+.empty-state svg{margin-bottom:14px;opacity:0.45;}
+.empty-state p{font-size:0.95rem;}
+.empty-state small{font-size:0.78rem;margin-top:5px;display:block;opacity:0.7;}
+
+/* 動態 Grid 容器 */
+.chart-grid{
+  display:grid;gap:12px;flex:1;min-height:0;
+}
+
+/* 圖表卡片：彈性填滿且圖片等比例縮放 */
+.chart-card{
+  background:white;border-radius:8px;border:1px solid #d8dce8;
+  box-shadow:0 1px 5px rgba(0,0,0,0.05);
+  display:flex;flex-direction:column;
+  height:100%;min-height:0; /* 關鍵：允許 Flex 子項目收縮 */
+  overflow:hidden;
+}
+.card-header{
+  padding:10px 12px;display:flex;justify-content:space-between;align-items:flex-start;
+  border-bottom:1px solid #eef0f6;flex-shrink:0; 
+}
+.card-meta{flex:1;min-width:0;}
+.card-title{font-size:0.85rem;font-weight:700;color:#1a2744;line-height:1.2;}
+.card-sub{font-size:0.7rem;color:#8898aa;margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.cdd-pill{font-size:0.66rem;background:#fff3e0;color:#d47c00;border:1px solid #f5c87a;border-radius:4px;padding:1px 6px;}
+.dl-btn{
+  display:flex;align-items:center;gap:4px;font-size:0.7rem;color:#3d6db5;
+  border:1px solid #b8c8de;border-radius:5px;padding:4px 8px;background:white;cursor:pointer;
+  white-space:nowrap;flex-shrink:0;transition:all 0.14s;margin-left:10px;
+}
+.dl-btn:hover{background:#e8f0fb;border-color:#3d6db5;color:#1a3670;}
+
+.card-img-wrap{
+  flex:1;min-height:0;display:flex;align-items:center;justify-content:center;
+  padding:8px;cursor:zoom-in;overflow:hidden;
+}
+.card-img-wrap img{
+  max-width:100%;max-height:100%;object-fit:contain; 
+  transition:transform 0.2s;
+}
+.card-img-wrap:hover img{transform:scale(1.02);}
+
+/* 重新設計帶有說明的 Lightbox */
+#lightbox{
+  display:none;position:fixed;inset:0;background:rgba(8,14,28,0.9);z-index:9999;
+  align-items:center;justify-content:center;padding:30px;cursor:zoom-out;
+}
+#lightbox.open{display:flex;}
+.lb-container {
+  display:flex; background:white; border-radius:10px; overflow:hidden;
+  max-width:1100px; width:100%; max-height:88vh; box-shadow:0 12px 64px rgba(0,0,0,0.6);
+  cursor:default; /* 在白色區塊內點擊不放大縮小 */
+}
+.lb-img-wrap {
+  flex:1; background:#f5f7fb; display:flex; align-items:center; justify-content:center;
+  padding:20px; min-width:0;
+}
+.lb-img-wrap img {
+  max-width:100%; max-height:100%; object-fit:contain; border-radius:4px;
+}
+.lb-text-wrap {
+  width:360px; flex-shrink:0; background:white; padding:28px 24px; overflow-y:auto;
+  border-left:1px solid #eef0f6; display:flex; flex-direction:column; gap:12px;
+}
+.lb-text-wrap h3 {
+  font-size:1.05rem; color:#1a2744; font-weight:700; line-height:1.4; border-bottom:2px solid #eef0f6; padding-bottom:10px; margin-bottom:4px;
+}
+.lb-text-wrap p {
+  font-size:0.9rem; color:#4a5568; line-height:1.6; text-align:justify;
+}
+.lb-text-wrap ul {
+  padding-left:18px; margin-top:4px;
+}
+.lb-text-wrap li {
+  font-size:0.9rem; color:#4a5568; line-height:1.6; margin-bottom:8px;
+}
+.lb-text-wrap b {
+  color:#1a3670;
+}
+#lb-close{
+  position:fixed;top:16px;right:22px;font-size:1.8rem;
+  color:rgba(255,255,255,0.7);cursor:pointer;line-height:1;transition:color 0.15s;
+}
+#lb-close:hover{color:white;}
+</style>
+</head>
+<body>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="map-wrap"><div id="sidebar-map"></div></div>
+    <div class="map-caption">
+      <span>台灣 地理位置</span><a id="zoom-link" style="cursor:pointer;">放大至綠島 ›</a>
+    </div>
+
+    <div class="sb-section">
+      <div class="sb-title">氣候指標</div>
+      <label class="sb-item"><span>年平均最高溫</span><input type="checkbox" value="MaxTemp" checked></label>
+      <label class="sb-item"><span>年平均溫度</span><input type="checkbox" value="MeanTemp" checked></label>
+      <label class="sb-item"><span>年總降雨量</span><input type="checkbox" value="Rainfall" checked></label>
+      <label class="sb-item"><span>乾旱天數 CDD</span><input type="checkbox" value="CDD"></label>
+      <label class="sb-item"><span>標準化降水 SPI-3</span><input type="checkbox" value="SPI3"></label>
+      <label class="sb-item"><span>綜合趨勢</span><input type="checkbox" value="Trends"></label>
+    </div>
+
+    <div class="sb-section">
+      <div class="sb-title">圖表類型</div>
+      <label class="sb-item"><span>年度總覽</span><input type="radio" name="gran" value="Annual" checked></label>
+      <label class="sb-item"><span>月份細分</span><input type="radio" name="gran" value="Monthly"></label>
+      <div class="sb-notice" id="gran-notice"></div>
+    </div>
+
+    <div class="sb-section">
+      <div class="sb-title">年代</div>
+      <label class="sb-item">
+        <span>2050s<small class="sb-era-sub">2041–2060</small></span>
+        <input type="checkbox" value="2050s" checked>
+      </label>
+      <label class="sb-item">
+        <span>2090s<small class="sb-era-sub">2081–2100</small></span>
+        <input type="checkbox" value="2090s" checked>
+      </label>
+    </div>
+
+    <div class="sb-footer">
+      資料來源：CMIP6 氣候模式
+    </div>
+  </aside>
+
+  <main class="content">
+    <div id="chart-grid" class="chart-grid"></div>
+    <div class="empty-state" id="empty-state" style="display:none;">
+      <svg width="54" height="54" viewBox="0 0 54 54" fill="none">
+        <rect x="5" y="5" width="44" height="44" rx="8" stroke="#b0bec5" stroke-width="2.5"/>
+        <path d="M14 40 L22 25 L30 34 L38 18" stroke="#b0bec5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <p>請在左側選擇氣候指標</p>
+      <small>可勾選多個指標同時比較，版面將自動適應</small>
+    </div>
+  </main>
+</div>
+
+<div id="lightbox">
+  <span id="lb-close">&#x2715;</span>
+  <div class="lb-container" id="lb-container">
+    <div class="lb-img-wrap">
+      <img id="lb-img" src="" alt="">
+    </div>
+    <div class="lb-text-wrap" id="lb-text">
+      </div>
+  </div>
+</div>
+
+<script>
+const IMAGES = {
+  "MaxTemp_Annual_2050s":   "GreenIsland_Annual_MaxTemp_2050s.png",
+  "MaxTemp_Annual_2090s":   "GreenIsland_Annual_MaxTemp_2090s.png",
+  "MaxTemp_Monthly_2050s":  "GreenIsland_Annual_MaxTemp_GroupedBoxplot_2050s.png",
+  "MaxTemp_Monthly_2090s":  "GreenIsland_Annual_MaxTemp_GroupedBoxplot_2090s.png",
+  "MeanTemp_Annual_2050s":  "GreenIsland_Annual_MeanTemp_2050s.png",
+  "MeanTemp_Annual_2090s":  "GreenIsland_Annual_MeanTemp_2090s.png",
+  "MeanTemp_Monthly_2050s": "GreenIsland_Annual_MeanTemp_GroupedBoxplot_2050s.png",
+  "MeanTemp_Monthly_2090s": "GreenIsland_Annual_MeanTemp_GroupedBoxplot_2090s.png",
+  "Rainfall_Annual_2050s":  "GreenIsland_Annual_Rainfall_2050s.png",
+  "Rainfall_Annual_2090s":  "GreenIsland_Annual_Rainfall_2090s.png",
+  "Rainfall_Monthly_2050s": "GreenIsland_Annual_Rainfall_GroupedBoxplot_2050s.png",
+  "Rainfall_Monthly_2090s": "GreenIsland_Annual_Rainfall_GroupedBoxplot_2090s.png",
+  "CDD_Annual_2050s":       "CDD_2050s.png",
+  "CDD_Annual_2090s":       "CDD_2090s.png",
+  "SPI3_Monthly_2050s":     "SPI3_GroupedBoxplot_2041-2060.png",
+  "SPI3_Monthly_2090s":     "SPI3_GroupedBoxplot_2081-2100.png",
+  "Trends_2050s":           "GreenIsland_Trends_2050s.png",
+  "Trends_2090s":           "GreenIsland_Trends_2090s.png"
+};
+
+// 統整您提供的文字建立對應字典
+const CHART_DESCRIPTIONS = {
+  "GreenIsland_Annual_MeanTemp_2050s.png": "<h3>基期與未來情境（世紀中期）推估年平均溫之年際分布盒鬚圖</h3><p>基期 (Baseline) 之年均溫分布中位數（盒中所繪直線即為中位數）約為 24.5°C。世紀中期 (2041-2060) 三種情境則呈現些微升溫趨勢：SSP126 約升至 25.0°C、SSP245 約 25.1°C、SSP585 約 25.3°C。各情境盒長偏小，顯示年際間模擬結果高度集中，不確定性低。</p>",
+  "GreenIsland_Annual_MeanTemp_2090s.png": "<h3>基期與未來情境（世紀末期）推估年平均溫之年際分布盒鬚圖</h3><p>世紀末期 (2081-2100) 升溫趨勢明顯分化。SSP126 維持在約 25.0°C，與世紀中期相近；SSP245 升至約 25.5°C；SSP585 則大幅升至約 27.5°C，盒長也顯著擴大，反映高排放情境下的模型不確定性增加。</p>",
+  "GreenIsland_Annual_MeanTemp_GroupedBoxplot_2050s.png": "<h3>基期與未來情境（世紀中期）推估每月平均溫之年際分布盒鬚圖</h3><p>各月份均溫在所有情境下皆高於基期，差距在冬季（1–3月）約 +1°C，夏季（7–8月）約 +1~1.5°C。三種情境間的差距在近未來尚不顯著，SSP585略高於其他兩者。</p>",
+  "GreenIsland_Annual_MeanTemp_GroupedBoxplot_2090s.png": "<h3>基期與未來情境（世紀末期）推估每月平均溫之年際分布盒鬚圖</h3><p>世紀末的月份分布差距明顯擴大，SSP585 在所有月份均顯著偏高，夏季月份（6–8月）中位數可達 30–31°C，較基期高出約 2–3°C。SSP126 與基期差距最小，各月約高 +0.5~1°C。冬季（1–2月）SSP585 最高中位數達約 22°C，仍比基期（約 19°C）明顯偏高。</p>",
+  "GreenIsland_Annual_MaxTemp_2050s.png": "<h3>基期與未來情境（世紀中期）推估年最高溫之年際分布盒鬚圖</h3><p>基期年均最高溫中位數約 26.5°C。SSP126 升至約 27.5°C、SSP245 約 27.6°C、SSP585 約 27.8°C，各情境差距小，不確定性均低。</p>",
+  "GreenIsland_Annual_MaxTemp_2090s.png": "<h3>基期與未來情境（世紀末期）推估年最高溫之年際分布盒鬚圖</h3><p>SSP126 約維持在 27.5°C；SSP245 升至約 28.0°C；SSP585 則達到約 29.0°C，且盒長明顯較長，顯示高排放情境下的極端高溫出現頻率與幅度均上升。</p>",
+  "GreenIsland_Annual_MaxTemp_GroupedBoxplot_2050s.png": "<h3>基期與未來情境（世紀中期）推估每月最高溫之年際分布盒鬚圖</h3><p>夏季（6–8月）各情境最高溫中位數約落在 31–33°C，SSP585 在 7–8月可達 33°C 以上。冬季（1–2月）各情境最高溫約 21–23°C，與基期差距約 +1–2°C。</p>",
+  "GreenIsland_Annual_MaxTemp_GroupedBoxplot_2090s.png": "<h3>基期與未來情境（世紀末期）推估每月最高溫之年際分布盒鬚圖</h3><p>SSP585 在夏季（7–8月）最高溫中位數突破 34°C，7月上鬚（正常範圍內的最大值）更突破 36°C，顯示高排放情境下極端高溫風險大幅提升。SSP126 夏季最高溫約 32°C，與 2050s相近，升溫趨勢趨於穩定；SSP245 約 33°C，處於中間水準。</p>",
+  "GreenIsland_Annual_Rainfall_2050s.png": "<h3>基期與未來情境（世紀中期）推估年總降雨量之年際分布盒鬚圖</h3><p>基期年總降雨量中位數約 1,400 mm。世紀中期各情境中位數均略有上升：SSP126 約 1,470 mm、SSP245 約 1,490 mm、SSP585 約 1,480 mm。三情境中位數相近，但 SSP245 與 SSP585 的盒長明顯較長，顯示降水變異性增加。</p>",
+  "GreenIsland_Annual_Rainfall_2090s.png": "<h3>基期與未來情境（世紀末期）推估年總降雨量之年際分布盒鬚圖</h3><p>世紀末各情境的年雨量分布更為分散。SSP126 的中位數約 1,560 mm、SSP245 約 1,520 mm、SSP585 約 1,600 mm。SSP585 的盒長最大，下鬚延伸至約 1,050 mm，上鬚至約 2,250 mm，反映高排放情境下降水豐枯極端化的趨勢最為明顯。</p>",
+  "GreenIsland_Annual_Rainfall_GroupedBoxplot_2050s.png": "<h3>基期與未來情境（世紀中期）推估每月總降雨量之年際分布盒鬚圖</h3><p>冬春季（1–4月）各情境月雨量相近且低（約 30–70 mm），與基期差距不大。進入梅雨及颱風季（5–10月），各情境月雨量明顯增加並高於基期，其中 9月 SSP126 中位數偏高，10月 SSP585 出現較大盒長，顯示秋季降水的情境差異擴大。</p>",
+  "GreenIsland_Annual_Rainfall_GroupedBoxplot_2090s.png": "<h3>基期與未來情境（世紀末期）推估每月總降雨量之年際分布盒鬚圖</h3><p>整體格局與世紀中期相似，但世紀末各情境在颱風季（7–10月）的降水波動更大，SSP585 在 9–10月出現更高的上鬚值，超過 300–400 mm，顯示強降水事件頻率可能提升。冬春季仍為低雨期，各情境差距維持有限。</p>",
+  "GreenIsland_Trends_2050s.png": "<h3>基期與未來情境（世紀中期）之推估年總降雨量、年平均溫與年最高溫趨勢</h3><p>趨勢圖同時呈現年總降雨量、年平均溫度、年平均最高溫三項指標的情境比較。三項指標在世紀中期均呈現隨排放量增加（SSP126, SSP245, SSP585）而上升的規律，但各情境間差距不大，SSP126 至 SSP585 的上升趨勢清晰，但上升幅度相對溫和。</p>",
+  "GreenIsland_Trends_2090s.png": "<h3>基期與未來情境（世紀末期）之推估年總降雨量、年平均溫與年最高溫趨勢</h3><p>世紀末三項指標的情境分化更為顯著，尤其年均溫與年均最高溫在 SSP585 下的升幅遠超其他情境。降雨量方面，SSP585 的盒長最大，再次印證高排放情境下降水量變化的高度不確定性。相較之下，SSP126 各項指標在世紀末期與世紀中期的差距最小，顯示積極減排可有效穩定氣候。</p>",
+  "SPI3_GroupedBoxplot_2041-2060.png": "<h3>未來情境（世紀中期）與基期相比之每月 SPI3 乾旱指標</h3><p>本圖呈現世紀中期（2041–2060年）與基期（Baseline）各月份 SPI-3 的盒鬚圖，涵蓋 SSP126、SSP245、SSP585 三種排放情境。</p><p>主要觀察：</p><ul><li><b>1–5月：</b>除了 SSP126 情境 3 、4 月之外，三種情境的 SPI3 中位數皆略低或明顯低於基期，顯示三種排放情境下，世紀中期 1 – 5月有偏乾趨勢，偏乾程度隨排放情境增加；此外，三種情境在 1 月 SPI3 分布的上下鬚範圍最大，代表不確定性高，且下鬚顯著下調，代表 1 月出現嚴重乾旱的可能性較其他月份更高。</li><li><b>6–8月：</b>與其他月份比較起來，6 – 8 月各情境的中位數與基期相對接近，但盒長略長，顯示降水變異性比基期略高。</li><li><b>9–12月：</b>三種情境的盒長與分布範圍都趨於增加，9、10、11月三種情境中位數皆略高於基期，呈現偏濕傾向，可能與颱風生成與增強相關；11、12月三種情境的盒長與分布範圍呈現顯著增加，顯示出更高的降水變異性，且 SSP585 於 11、12月之中位數呈現遞減趨勢。整體趨勢顯示在高排放情境下，發生乾旱的機率可能提升。</li></ul>",
+  "SPI3_GroupedBoxplot_2081-2100.png": "<h3>未來情境（世紀末期）與基期相比之每月 SPI3 乾旱指標</h3><p>本圖呈現世紀末期（2081–2100年）的SPI-3月份分布變化。</p><p>主要觀察：</p><ul><li><b>1月：</b>SSP245 出現極低值（下鬚延伸至約 -4.5），SSP585 同月也有大範圍負值，顯示世紀末期 1 月嚴重乾旱風險顯著升高。</li><li><b>整體趨勢：</b>與世紀中期（2041–2060年）相比，各情境的盒長與極端值範圍擴大，尤其 SSP585 的分布最為離散，反映高排放情境下降水的極端波動性增強。世紀末期 SSP126 及 SSP245 在 1、2月的中位數與基期差距較小；SSP585 則於 9、10 、11 月有略高於世紀中期同情境下的中位數。SSP126 整體與基期差距最小，顯示三種排放情境下，低排放路徑對於降水分布的衝擊最為緩和。</li></ul>",
+  "CDD_2050s.png": "<h3>基期與未來情境之夏季（5-10月）冷房度日</h3><p>資料說明：</p><ul><li><b>世紀中期（2041–2060）：</b>三種情境的夏季 CDD 中位數均較基期顯著上升，SSP585 已達約 420 攝氏度，約為基期中位數的 2.2 倍。</li><li><b>世紀末期（2081–2100）：</b>SSP585 情境下 CDD 中位數逼近 730 攝氏度，來到世紀中期的 1.5 倍以上；盒長上緣（75 % 分位數）則超過 850 攝氏度，顯示在高排放情境下，世紀末的夏季升溫更為劇烈。</li><li><b>SSP126：</b>世紀中期與世紀末期的 CDD 增幅相對於其他兩個情境較為緩和，世紀中期的中位數約維持在 325 攝氏度左右，顯示積極減排可有效避免夏季劇烈增溫。</li><li><b>不確定性：</b>SSP585 在世紀末期的盒長（IQR）遠大於其他情境，代表高排放路徑下未來升溫情勢的預測不確定性最高；綜觀而言，隨著碳排量增加的升溫趨勢仍值得關注與警惕。</li></ul>",
+  "CDD_2090s.png": "<h3>基期與未來情境之夏季（5-10月）冷房度日</h3><p>資料說明：</p><ul><li><b>世紀中期（2041–2060）：</b>三種情境的夏季 CDD 中位數均較基期顯著上升，SSP585 已達約 420 攝氏度，約為基期中位數的 2.2 倍。</li><li><b>世紀末期（2081–2100）：</b>SSP585 情境下 CDD 中位數逼近 730 攝氏度，來到世紀中期的 1.5 倍以上；盒長上緣（75 % 分位數）則超過 850 攝氏度，顯示在高排放情境下，世紀末的夏季升溫更為劇烈。</li><li><b>SSP126：</b>世紀中期與世紀末期的 CDD 增幅相對於其他兩個情境較為緩和，世紀中期的中位數約維持在 325 攝氏度左右，顯示積極減排可有效避免夏季劇烈增溫。</li><li><b>不確定性：</b>SSP585 在世紀末期的盒長（IQR）遠大於其他情境，代表高排放路徑下未來升溫情勢的預測不確定性最高；綜觀而言，隨著碳排量增加的升溫趨勢仍值得關注與警惕。</li></ul>"
+};
+
+const LABEL = {
+  MaxTemp:  '年平均最高溫趨勢',
+  MeanTemp: '年平均溫度趨勢',
+  Rainfall: '年總降雨量趨勢',
+  CDD:      '乾旱天數（CDD）',
+  SPI3:     '標準化降水（SPI-3）',
+  Trends:   '綜合趨勢',
+};
+const ERA_LABEL = { '2050s':'2050s（2041–2060）', '2090s':'2090s（2081–2100）' };
+const GRAN_LABEL = { Annual:'年度總覽', Monthly:'月份細分', Trends:'多指標並列' };
+const AVAIL = {
+  MaxTemp: ['Annual','Monthly'], MeanTemp: ['Annual','Monthly'],
+  Rainfall:['Annual','Monthly'], CDD:['Annual'],
+  SPI3:['Monthly'], Trends:['Trends'],
+};
+const IND_VALS = ['MaxTemp','MeanTemp','Rainfall','CDD','SPI3','Trends'];
+const ERA_VALS = ['2050s','2090s'];
+
+function getInds() {
+  return [...document.querySelectorAll('input[type=checkbox]')]
+    .filter(c => IND_VALS.includes(c.value) && c.checked).map(c => c.value);
+}
+function getGran() {
+  return document.querySelector('input[name=gran]:checked')?.value || 'Annual';
+}
+function getEras() {
+  return [...document.querySelectorAll('input[type=checkbox]')]
+    .filter(c => ERA_VALS.includes(c.value) && c.checked).map(c => c.value);
+}
+function downloadImg(key, name) {
+  const a = document.createElement('a');
+  a.href = IMAGES[key]; a.download = name + '.png'; a.click();
+}
+
+document.querySelectorAll('.sb-item input').forEach(i => i.addEventListener('change', render));
+
+function render() {
+  const gran = getGran(), eras = getEras(), inds = getInds();
+  const notice = document.getElementById('gran-notice');
+  const grid   = document.getElementById('chart-grid');
+  const empty  = document.getElementById('empty-state');
+
+  const warns = [];
+  if (inds.includes('CDD')  && gran === 'Monthly') warns.push('CDD 無月份細分資料');
+  if (inds.includes('SPI3') && gran === 'Annual')  warns.push('SPI-3 無年度總覽資料');
+  notice.textContent = warns.join(' | ');
+  notice.classList.toggle('show', warns.length > 0);
+
+  const cards = [];
+  inds.forEach(ind => {
+    if (ind === 'Trends') {
+      eras.forEach(era => {
+        const key = `Trends_${era}`;
+        if (IMAGES[key]) cards.push({ind, gran:'Trends', era, key});
+      });
+      return;
+    }
+    if (!AVAIL[ind].includes(gran)) return;
+    eras.forEach(era => {
+      const key = `${ind}_${gran}_${era}`;
+      if (IMAGES[key]) cards.push({ind, gran, era, key});
+    });
+  });
+
+  grid.innerHTML = '';
+  
+  if (!cards.length) { 
+    empty.style.display = 'flex'; 
+    grid.style.display = 'none';
+    return; 
+  }
+  
+  empty.style.display = 'none';
+  grid.style.display = 'grid';
+
+  const num = cards.length;
+  let cols = 1, rows = 1;
+  if (num === 2) { cols = 2; rows = 1; }
+  else if (num === 3 || num === 4) { cols = 2; rows = 2; }
+  else if (num === 5 || num === 6) { cols = 3; rows = 2; }
+  else if (num >= 7 && num <= 9) { cols = 3; rows = 3; }
+  else if (num >= 10) { cols = 4; rows = Math.ceil(num / 4); }
+
+  grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  grid.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+
+  cards.forEach(c => {
+    const cddPill = c.ind === 'CDD' ? '<span class="cdd-pill">夏季 5–10月</span>' : '';
+    const dlName  = `${LABEL[c.ind]}_${c.era}`;
+    const card = document.createElement('div');
+    card.className = 'chart-card';
+    card.innerHTML = `
+      <div class="card-header">
+        <div class="card-meta">
+          <div class="card-title">${LABEL[c.ind]}</div>
+          <div class="card-sub">${ERA_LABEL[c.era]} | ${GRAN_LABEL[c.gran]} ${cddPill}</div>
+        </div>
+        <button class="dl-btn" onclick="downloadImg('${c.key}','${dlName}')">&#x2193;</button>
+      </div>
+      <div class="card-img-wrap">
+        <img src="${IMAGES[c.key]}" data-filename="${IMAGES[c.key]}" alt="${LABEL[c.ind]} ${c.era}">
+      </div>`;
+      
+    // 綁定點擊事件，開啟燈箱並帶入對應的圖表說明
+    card.querySelector('img').addEventListener('click', e => {
+      const targetSrc = e.target.src;
+      const filename = e.target.getAttribute('data-filename');
+      
+      document.getElementById('lb-img').src = targetSrc;
+      document.getElementById('lb-text').innerHTML = CHART_DESCRIPTIONS[filename] || '<p style="color:#8898aa;">暫無此圖表之說明資料。</p>';
+      document.getElementById('lightbox').classList.add('open');
+    });
+    grid.appendChild(card);
+  });
+}
+
+// 點擊燈箱外部背景關閉，避免點到內部白色框時也關閉
+document.getElementById('lightbox').addEventListener('click', e => {
+  if(e.target.id === 'lightbox') {
+    document.getElementById('lightbox').classList.remove('open');
+  }
+});
+document.getElementById('lb-close').addEventListener('click', () =>
+  document.getElementById('lightbox').classList.remove('open'));
+document.addEventListener('keydown', e =>
+  e.key === 'Escape' && document.getElementById('lightbox').classList.remove('open'));
+
+render();
+
+</script>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function() {
+  var TAIWAN   = { latlng: [23.6, 120.98], zoom: 6.5 };
+  var GREENISLAND = { latlng: [22.66, 121.491], zoom: 12 };
+
+  var smap = L.map('sidebar-map', {
+    zoomControl: false,
+    attributionControl: false,
+    scrollWheelZoom: false,
+    doubleClickZoom: false,
+    boxZoom: false,
+    keyboard: false,
+    dragging: false,
+    zoomSnap: 0,
+  }).setView(TAIWAN.latlng, TAIWAN.zoom);
+
+  L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    { maxZoom: 18 }
+  ).addTo(smap);
+
+  var zoomed = false;
+  document.getElementById('zoom-link').addEventListener('click', function() {
+    if (!zoomed) {
+      smap.flyTo(GREENISLAND.latlng, GREENISLAND.zoom, { duration: 1.8 });
+      this.textContent = '縮回台灣 ‹';
+      zoomed = true;
+    } else {
+      smap.flyTo(TAIWAN.latlng, TAIWAN.zoom, { duration: 1.8 });
+      this.textContent = '放大至綠島 ›';
+      zoomed = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>
